@@ -1,0 +1,121 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import './styles.css';
+
+const API = '/api';
+const fmtDate = value => value ? new Date(value).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}) : '';
+const fmtDateTime = value => value ? new Date(value).toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
+const publicUrl = () => window.location.href.split('?')[0];
+async function request(url, options={}) {
+  const response = await fetch(url,{credentials:'include',...options});
+  const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : {};
+  if(!response.ok) throw new Error(data.message || 'Request failed');
+  return data;
+}
+
+function App(){
+  const [page,setPage]=useState(Number(new URLSearchParams(location.search).get('page')||1));
+  const [feed,setFeed]=useState({posts:[],total:0,pages:1,page:1});
+  const [loading,setLoading]=useState(true);
+  const [admin,setAdmin]=useState(false);
+  const [showLogin,setShowLogin]=useState(false);
+  const [showComposer,setShowComposer]=useState(false);
+  const [editing,setEditing]=useState(null);
+  const [notice,setNotice]=useState('');
+  const [error,setError]=useState('');
+
+  async function loadFeed(p=page){
+    setLoading(true); setError('');
+    try{const data=await request(`${API}/posts?page=${p}`);setFeed(data);setPage(data.page);const shared=new URLSearchParams(location.search).get('post');const query=shared?`?post=${encodeURIComponent(shared)}`:'';history.replaceState(null,'',data.page===1?(query||location.pathname):`?page=${data.page}${shared?'&post='+encodeURIComponent(shared):''}`);}
+    catch(e){setError(e.message)} finally{setLoading(false)}
+  }
+  useEffect(()=>{
+    const sharedId = new URLSearchParams(location.search).get('post');
+    const initial = sharedId
+      ? request(`${API}/posts/${sharedId}`).then(d=>loadFeed(d.page)).catch(()=>loadFeed(page))
+      : loadFeed(page);
+    request(`${API}/auth/me`).then(d=>setAdmin(d.authenticated)).catch(()=>{});
+  },[]);
+  useEffect(()=>{
+    const sharedId = new URLSearchParams(location.search).get('post');
+    if(sharedId && feed.posts.length) requestAnimationFrame(()=>document.getElementById(`post-${sharedId}`)?.scrollIntoView({behavior:'smooth',block:'center'}));
+  },[feed.posts]);
+  function changePage(p){setPage(p);loadFeed(p);document.getElementById('feed')?.scrollIntoView({behavior:'smooth'});}
+  async function shareWhatsApp(post){
+    const text=`${post.title}\n\n${post.body}\n\nManjeshwar Grama Panchayath\n${publicUrl()}?post=${post._id}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`,'_blank','noopener,noreferrer');
+  }
+  function shareFacebook(post){
+    const url=`${publicUrl()}/share/${post._id}`;
+    window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,'facebook-share','width=650,height=500,noopener,noreferrer');
+  }
+  async function downloadJpg(id,title){
+    const node=document.getElementById(`post-${id}`);
+    if(!node)return;
+    try{
+      if(!window.html2canvas) await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';s.onload=resolve;s.onerror=reject;document.head.appendChild(s)});
+      const canvas=await window.html2canvas(node,{backgroundColor:'#ffffff',scale:2,useCORS:true,logging:false});
+      const a=document.createElement('a');a.download=(title||'panchayat-announcement').replace(/[^a-z0-9-_]+/gi,'-').toLowerCase()+'.jpg';a.href=canvas.toDataURL('image/jpeg',0.94);a.click();
+    }catch(e){setError('Could not create JPG. Please try again or check image access permissions.')}
+  }
+  async function savePost(formData,id){
+    const url=id?`${API}/admin/posts/${id}`:`${API}/admin/posts`;
+    await request(url,{method:id?'PUT':'POST',body:formData});
+    setShowComposer(false);setEditing(null);setNotice('Announcement saved successfully.');await loadFeed(1);
+  }
+  async function deletePost(id){
+    if(!confirm('Delete this announcement and its stored files permanently?'))return;
+    try{await request(`${API}/admin/posts/${id}`,{method:'DELETE'});setNotice('Post deleted.');await loadFeed(1);}
+    catch(e){setError(e.message)}
+  }
+  async function logout(){await request(`${API}/auth/logout`,{method:'POST'});setAdmin(false);setNotice('You have signed out.');}
+  const pages=Array.from({length:feed.pages},(_,i)=>i+1).filter(n=>n===1||n===feed.pages||(n>=page-2&&n<=page+2));
+
+  return <><header className="topbar"><a className="brand" href="/"><span className="seal">MG</span><span><b>MANJESHWAR GRAMA PANCHAYATH</b><small>OFFICIAL ANNOUNCEMENTS & PUBLIC UPDATES</small></span></a><div className="top-actions">{admin?<><button className="staff-btn" onClick={()=>{setEditing(null);setShowComposer(true)}}>＋ Create post</button><button className="login-btn" onClick={logout}>Sign out</button></>:<button className="login-btn" onClick={()=>setShowLogin(true)}>Staff login ↗</button>}</div></header>
+  <section className="hero"><div className="hero-inner"><div className="eyebrow">PUBLIC INFORMATION PORTAL</div><h1>Connected to our community.<br/><em>Informed at every step.</em></h1><p>Official announcements, event programmes, public notices and important updates from Manjeshwar Grama Panchayath.</p><a href="#feed" className="hero-link">Explore announcements <span>↓</span></a></div><div className="hero-glow"/></section>
+  <main className="main" id="feed"><div className="feed-head"><div><div className="eyebrow dark">FROM YOUR PANCHAYATH</div><h2>Announcements & updates</h2><p>Stay connected with the latest public information.</p></div><div className="feed-total"><strong>{feed.total}</strong><span>published updates</span></div></div>
+  {notice&&<div className="notice">{notice}<button onClick={()=>setNotice('')}>×</button></div>}{error&&<div className="error">{error}<button onClick={()=>setError('')}>×</button></div>}
+  {loading?<div className="loading">Loading announcements…</div>:feed.posts.length?<div className="feed-grid">{feed.posts.map(post=><PostCard key={post._id} post={post} admin={admin} onWhatsApp={shareWhatsApp} onFacebook={shareFacebook} onJpg={downloadJpg} onEdit={()=>{setEditing(post);setShowComposer(true)}} onDelete={()=>deletePost(post._id)}/>)}</div>:<div className="empty"><span>✦</span><h3>Announcements will appear here</h3><p>Official updates from Manjeshwar Grama Panchayath will be published on this page.</p></div>}
+  {feed.pages>1&&<><nav className="pagination"><button disabled={page<=1} onClick={()=>changePage(page-1)}>← Previous</button><div>{pages.map((n,i)=><React.Fragment key={n}>{i>0&&n-pages[i-1]>1&&<span className="dots">…</span>}<button className={page===n?'current':''} onClick={()=>changePage(n)}>{n}</button></React.Fragment>)}</div><button disabled={page>=feed.pages} onClick={()=>changePage(page+1)}>Next →</button></nav><p className="page-caption">Showing {feed.posts.length} posts · Page {page} of {feed.pages} · 15 posts per page</p></>}
+  </main><footer><div><b>MANJESHWAR GRAMA PANCHAYATH</b><span>Official public information and announcements</span></div><small>Serving our community with information.</small></footer>
+  {showLogin&&<LoginModal onClose={()=>setShowLogin(false)} onSuccess={()=>{setAdmin(true);setShowLogin(false);setNotice('Staff login successful.')}}/>}
+  {showComposer&&<Composer post={editing} onClose={()=>{setShowComposer(false);setEditing(null)}} onSave={savePost}/>}
+  </>;
+}
+
+function PostCard({post,admin,onWhatsApp,onFacebook,onJpg,onEdit,onDelete}){
+  const images=post.attachments?.filter(a=>a.kind==='image')||[];
+  const pdfs=post.attachments?.filter(a=>a.kind==='pdf')||[];
+  return <article className="post-card" id={`post-${post._id}`}>
+    <div className="post-accent"/>
+    <div className="post-header"><div className="office-avatar">MG</div><div className="post-author"><b>Manjeshwar Grama Panchayath</b><span>Official update · {post.category||'General'}</span></div><div className="post-time" title={fmtDateTime(post.createdAt)}><span className="time-dot"/> {fmtDateTime(post.createdAt)}</div></div>
+    <div className="post-body"><h3>{post.title}</h3>{post.eventDate||post.eventTime||post.venue?<div className="event-info">{post.eventDate&&<span>▣ {fmtDate(post.eventDate)}</span>}{post.eventTime&&<span>◷ {post.eventTime}</span>}{post.venue&&<span>⌖ {post.venue}</span>}</div>:null}
+    <p>{post.body}</p></div>
+    {images.length>0&&<div className={`image-layout ${images.length===1?'one':images.length===2?'two':'many'}`}>{images.slice(0,4).map((img,i)=><a href={img.url} target="_blank" rel="noreferrer" key={String(img.fileId)} className="post-image"><img src={img.url} alt={`Announcement ${i+1}`} loading="lazy"/></a>)}{images.length>4&&<span className="more-images">+{images.length-4}</span>}</div>}
+    {pdfs.length>0&&<div className="documents">{pdfs.map(pdf=><a key={String(pdf.fileId)} href={pdf.url} target="_blank" rel="noreferrer" download={pdf.filename}><span className="pdf-icon">PDF</span><span><b>{pdf.filename}</b><small>{(pdf.size/1024/1024).toFixed(2)} MB · Open / download</small></span><span className="download-icon">↓</span></a>)}</div>}
+    <div className="post-foot"><span>Published {fmtDateTime(post.createdAt)}</span><span>{images.length} photo{images.length===1?'':'s'} · {pdfs.length} PDF{pdfs.length===1?'':'s'}</span></div>
+    <div className="share-actions"><button onClick={()=>onWhatsApp(post)} className="whatsapp"><span>◉</span> WhatsApp</button><button onClick={()=>onFacebook(post)} className="facebook"><span>f</span> Facebook</button><button onClick={()=>onJpg(post._id,post.title)} className="jpg"><span>⇩</span> Download JPG</button></div>
+    {admin&&<div className="admin-actions"><button onClick={onEdit}>Edit post</button><button onClick={onDelete}>Delete</button></div>}
+  </article>
+}
+
+function LoginModal({onClose,onSuccess}){
+  const [username,setUsername]=useState('');const [password,setPassword]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
+  async function submit(e){e.preventDefault();setBusy(true);setError('');try{await request('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});onSuccess()}catch(e){setError(e.message)}finally{setBusy(false)}}
+  return <div className="overlay" onMouseDown={e=>e.target===e.currentTarget&&onClose()}><form className="dialog login-dialog" onSubmit={submit}><button type="button" className="close" onClick={onClose}>×</button><span className="seal big">MG</span><div className="eyebrow dark">STAFF ACCESS</div><h2>Publisher login</h2><p>Sign in to publish official Panchayat announcements.</p>{error&&<div className="error">{error}</div>}<label>Username<input value={username} onChange={e=>setUsername(e.target.value)} autoComplete="username" required/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" required/></label><button className="primary-btn" disabled={busy}>{busy?'Signing in…':'Sign in securely →'}</button></form></div>
+}
+function Composer({post,onClose,onSave}){
+  const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [removeIds,setRemoveIds]=useState([]);const fileRef=useRef();
+  async function submit(e){e.preventDefault();setBusy(true);setError('');const form=new FormData(e.currentTarget);form.set('removeFileIds',JSON.stringify(removeIds));try{await onSave(form,post?._id)}catch(e){setError(e.message)}finally{setBusy(false)}}
+  return <div className="overlay composer-overlay"><form className="dialog composer" onSubmit={submit}><div className="dialog-head"><div><div className="eyebrow dark">{post?'UPDATE PUBLICATION':'NEW PUBLICATION'}</div><h2>{post?'Edit announcement':'Create announcement'}</h2></div><button type="button" className="close" onClick={onClose}>×</button></div>{error&&<div className="error">{error}</div>}
+  <label>Post heading<input name="title" required maxLength="220" defaultValue={post?.title||''} placeholder="Enter announcement title"/></label>
+  <div className="two-fields"><label>Category<select name="category" defaultValue={post?.category||'General'}>{['General','Event Programme','Public Notice','Meeting','Project Update','Public Alert','Welfare Scheme','Recruitment','Tender'].map(x=><option key={x}>{x}</option>)}</select></label><label>Status<select name="status" defaultValue={post?.status||'published'}><option value="published">Publish now</option><option value="draft">Save draft</option></select></label></div>
+  <div className="two-fields"><label>Event date<input name="eventDate" type="date" defaultValue={post?.eventDate?new Date(post.eventDate).toISOString().slice(0,10):''}/></label><label>Event time<input name="eventTime" defaultValue={post?.eventTime||''} placeholder="e.g. 10:30 AM"/></label></div>
+  <label>Venue<input name="venue" defaultValue={post?.venue||''} placeholder="Programme venue"/></label>
+  <label>Announcement details<textarea name="body" rows="7" required defaultValue={post?.body||''} placeholder="Write the full announcement and public information…"/></label>
+  {post?.attachments?.length>0&&<div className="existing-files"><b>Existing files</b>{post.attachments.map(f=><label key={String(f.fileId)}><input type="checkbox" checked={removeIds.includes(String(f.fileId))} onChange={e=>setRemoveIds(old=>e.target.checked?[...old,String(f.fileId)]:old.filter(x=>x!==String(f.fileId)))}/>{f.kind==='pdf'?'PDF':'Image'} · {f.filename} <a href={f.url} target="_blank" rel="noreferrer">View</a></label>)}</div>}
+  <label className="file-drop"><span>＋</span><b>Add photographs or PDF documents</b><small>JPG, PNG, WEBP or PDF · max 5 MB each · up to 3 files (free storage)</small><input ref={fileRef} type="file" name="files" accept="image/jpeg,image/png,image/webp,application/pdf" multiple/></label>
+  <div className="composer-actions"><span>Posting time is recorded automatically.</span><button className="primary-btn" disabled={busy}>{busy?'Saving…':post?'Save changes':'Publish post →'}</button></div></form></div>
+}
+
+createRoot(document.getElementById('root')).render(<App/>);
