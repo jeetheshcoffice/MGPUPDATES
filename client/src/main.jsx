@@ -6,6 +6,10 @@ const API_URL =
   import.meta.env.VITE_API_URL ||
   'https://script.google.com/macros/s/AKfycbxJX3R4a34SkfM5jGdSSv5LUHkaq1eJ3FJNxBMKCOfz1DztEKtYG0z2bXEOKFqdG9rQcg/exec';
 const PER_PAGE = 15;
+const HTML_MARKER = '<!--MGP_HTML-->';
+
+const isHtmlPost = post => typeof post?.body === 'string' && post.body.startsWith(HTML_MARKER);
+const getRawHtml = body => (body || '').replace(HTML_MARKER, '').trim();
 
 const fmtDate = value =>
   value
@@ -71,6 +75,7 @@ function App() {
   const [auth, setAuth] = useState(getSavedAuth);
   const [showLogin, setShowLogin] = useState(false);
   const [showComposer, setShowComposer] = useState(false);
+  const [composerMode, setComposerMode] = useState('standard'); // 'standard' | 'html'
   const [editing, setEditing] = useState(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -125,7 +130,9 @@ function App() {
   }
 
   function shareWhatsApp(post) {
-    const text = `${post.title}\n\n${post.body}\n\nManjeshwar Grama Panchayath\n${publicUrl()}?post=${post._id}`;
+    const text = isHtmlPost(post)
+      ? `${post.title}\n\nManjeshwar Grama Panchayath\n${publicUrl()}?post=${post._id}`
+      : `${post.title}\n\n${post.body}\n\nManjeshwar Grama Panchayath\n${publicUrl()}?post=${post._id}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   }
 
@@ -218,10 +225,21 @@ function App() {
                 className="staff-btn"
                 onClick={() => {
                   setEditing(null);
+                  setComposerMode('standard');
                   setShowComposer(true);
                 }}
               >
                 ＋ Create post
+              </button>
+              <button
+                className="staff-btn"
+                onClick={() => {
+                  setEditing(null);
+                  setComposerMode('html');
+                  setShowComposer(true);
+                }}
+              >
+                &lt;/&gt; HTML / CSS post
               </button>
               <button className="login-btn" onClick={logout}>
                 Sign out
@@ -292,6 +310,7 @@ function App() {
                 onJpg={downloadJpg}
                 onEdit={() => {
                   setEditing(post);
+                  setComposerMode(isHtmlPost(post) ? 'html' : 'standard');
                   setShowComposer(true);
                 }}
                 onDelete={() => deletePost(post._id)}
@@ -354,6 +373,7 @@ function App() {
       {showComposer && (
         <Composer
           post={editing}
+          mode={composerMode}
           onClose={() => {
             setShowComposer(false);
             setEditing(null);
@@ -368,6 +388,8 @@ function App() {
 function PostCard({ post, admin, onWhatsApp, onFacebook, onJpg, onEdit, onDelete }) {
   const images = post.attachments?.filter(a => a.kind === 'image') || [];
   const pdfs = post.attachments?.filter(a => a.kind === 'pdf') || [];
+  const htmlMode = isHtmlPost(post);
+
   return (
     <article className="post-card" id={`post-${post._id}`}>
       <div className="post-accent" />
@@ -382,15 +404,23 @@ function PostCard({ post, admin, onWhatsApp, onFacebook, onJpg, onEdit, onDelete
         </div>
       </div>
       <div className="post-body">
-        <h3>{post.title}</h3>
-        {post.eventDate || post.eventTime || post.venue ? (
+        {post.title && <h3>{post.title}</h3>}
+        {!htmlMode && (post.eventDate || post.eventTime || post.venue) ? (
           <div className="event-info">
             {post.eventDate && <span>▣ {fmtDate(post.eventDate)}</span>}
             {post.eventTime && <span>◷ {post.eventTime}</span>}
             {post.venue && <span>⌖ {post.venue}</span>}
           </div>
         ) : null}
-        <p>{post.body}</p>
+        {htmlMode ? (
+          <div
+            className="html-post-content"
+            style={{ width: '100%', overflowX: 'auto' }}
+            dangerouslySetInnerHTML={{ __html: getRawHtml(post.body) }}
+          />
+        ) : (
+          <p>{post.body}</p>
+        )}
       </div>
       {images.length > 0 && (
         <div className={`image-layout ${images.length === 1 ? 'one' : images.length === 2 ? 'two' : 'many'}`}>
@@ -430,7 +460,9 @@ function PostCard({ post, admin, onWhatsApp, onFacebook, onJpg, onEdit, onDelete
       <div className="post-foot">
         <span>Published {fmtDateTime(post.createdAt)}</span>
         <span>
-          {images.length} photo{images.length === 1 ? '' : 's'} · {pdfs.length} PDF{pdfs.length === 1 ? '' : 's'}
+          {htmlMode
+            ? 'Custom HTML / CSS Block'
+            : `${images.length} photo${images.length === 1 ? '' : 's'} · ${pdfs.length} PDF${pdfs.length === 1 ? '' : 's'}`}
         </span>
       </div>
       <div className="share-actions">
@@ -507,10 +539,13 @@ function LoginModal({ onClose, onSuccess }) {
   );
 }
 
-function Composer({ post, onClose, onSave }) {
+function Composer({ post, mode, onClose, onSave }) {
+  const isHtml = mode === 'html';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [removeIds, setRemoveIds] = useState([]);
+  const [htmlCode, setHtmlCode] = useState(post && isHtml ? getRawHtml(post.body) : '');
+  const [showPreview, setShowPreview] = useState(false);
   const fileRef = useRef();
 
   async function submit(e) {
@@ -519,7 +554,7 @@ function Composer({ post, onClose, onSave }) {
     setError('');
     try {
       const form = new FormData(e.currentTarget);
-      const selectedFiles = Array.from(fileRef.current?.files || []).slice(0, 3);
+      const selectedFiles = isHtml ? [] : Array.from(fileRef.current?.files || []).slice(0, 3);
       for (const f of selectedFiles) {
         if (f.size > 5 * 1024 * 1024) throw new Error(`${f.name} exceeds the 5 MB limit.`);
       }
@@ -530,10 +565,10 @@ function Composer({ post, onClose, onSave }) {
           title: form.get('title'),
           category: form.get('category'),
           status: form.get('status'),
-          eventDate: form.get('eventDate'),
-          eventTime: form.get('eventTime'),
-          venue: form.get('venue'),
-          body: form.get('body'),
+          eventDate: isHtml ? '' : form.get('eventDate'),
+          eventTime: isHtml ? '' : form.get('eventTime'),
+          venue: isHtml ? '' : form.get('venue'),
+          body: isHtml ? `${HTML_MARKER}\n${htmlCode}` : form.get('body'),
           removeFileIds: removeIds,
           files
         },
@@ -551,8 +586,18 @@ function Composer({ post, onClose, onSave }) {
       <form className="dialog composer" onSubmit={submit}>
         <div className="dialog-head">
           <div>
-            <div className="eyebrow dark">{post ? 'UPDATE PUBLICATION' : 'NEW PUBLICATION'}</div>
-            <h2>{post ? 'Edit announcement' : 'Create announcement'}</h2>
+            <div className="eyebrow dark">
+              {isHtml ? 'CUSTOM HTML / CSS BLOCK' : post ? 'UPDATE PUBLICATION' : 'NEW PUBLICATION'}
+            </div>
+            <h2>
+              {isHtml
+                ? post
+                  ? 'Edit HTML / CSS post'
+                  : 'Create HTML / CSS post'
+                : post
+                ? 'Edit announcement'
+                : 'Create announcement'}
+            </h2>
           </div>
           <button type="button" className="close" onClick={onClose}>
             ×
@@ -596,68 +641,111 @@ function Composer({ post, onClose, onSave }) {
             </select>
           </label>
         </div>
-        <div className="two-fields">
-          <label>
-            Event date
-            <input
-              name="eventDate"
-              type="date"
-              defaultValue={post?.eventDate ? new Date(post.eventDate).toISOString().slice(0, 10) : ''}
-            />
-          </label>
-          <label>
-            Event time
-            <input name="eventTime" defaultValue={post?.eventTime || ''} placeholder="e.g. 10:30 AM" />
-          </label>
-        </div>
-        <label>
-          Venue
-          <input name="venue" defaultValue={post?.venue || ''} placeholder="Programme venue" />
-        </label>
-        <label>
-          Announcement details
-          <textarea
-            name="body"
-            rows="7"
-            required
-            defaultValue={post?.body || ''}
-            placeholder="Write the full announcement and public information…"
-          />
-        </label>
-        {post?.attachments?.length > 0 && (
-          <div className="existing-files">
-            <b>Existing files (check to remove)</b>
-            {post.attachments.map(f => (
-              <label key={String(f.fileId)}>
+
+        {isHtml ? (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <label style={{ margin: 0 }}>HTML &amp; CSS code</label>
+              <button
+                type="button"
+                className="login-btn"
+                style={{ padding: '4px 10px', fontSize: 12 }}
+                onClick={() => setShowPreview(p => !p)}
+              >
+                {showPreview ? 'Back to code' : 'Live preview'}
+              </button>
+            </div>
+            {showPreview ? (
+              <div
+                style={{
+                  border: '1px solid #d1d5db',
+                  borderRadius: 10,
+                  padding: 16,
+                  minHeight: 200,
+                  background: '#ffffff',
+                  overflowX: 'auto'
+                }}
+                dangerouslySetInnerHTML={{ __html: htmlCode }}
+              />
+            ) : (
+              <textarea
+                name="body"
+                rows="12"
+                required
+                value={htmlCode}
+                onChange={e => setHtmlCode(e.target.value)}
+                style={{ fontFamily: 'monospace', fontSize: 13 }}
+                placeholder={`<style>\n  .mgp-box { padding: 16px; background: #f0fdf4; border-left: 4px solid #15803d; border-radius: 8px; }\n</style>\n<div class="mgp-box">\n  <h4>Notice Title</h4>\n  <p>Your formatted HTML content here...</p>\n</div>`}
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <div className="two-fields">
+              <label>
+                Event date
                 <input
-                  type="checkbox"
-                  checked={removeIds.includes(String(f.fileId))}
-                  onChange={e =>
-                    setRemoveIds(old =>
-                      e.target.checked ? [...old, String(f.fileId)] : old.filter(x => x !== String(f.fileId))
-                    )
-                  }
+                  name="eventDate"
+                  type="date"
+                  defaultValue={post?.eventDate ? new Date(post.eventDate).toISOString().slice(0, 10) : ''}
                 />
-                {f.kind === 'pdf' ? 'PDF' : 'Image'} · {f.filename}{' '}
-                <a href={f.url} target="_blank" rel="noreferrer">
-                  View
-                </a>
               </label>
-            ))}
-          </div>
+              <label>
+                Event time
+                <input name="eventTime" defaultValue={post?.eventTime || ''} placeholder="e.g. 10:30 AM" />
+              </label>
+            </div>
+            <label>
+              Venue
+              <input name="venue" defaultValue={post?.venue || ''} placeholder="Programme venue" />
+            </label>
+            <label>
+              Announcement details
+              <textarea
+                name="body"
+                rows="7"
+                required
+                defaultValue={post?.body || ''}
+                placeholder="Write the full announcement and public information…"
+              />
+            </label>
+            {post?.attachments?.length > 0 && (
+              <div className="existing-files">
+                <b>Existing files (check to remove)</b>
+                {post.attachments.map(f => (
+                  <label key={String(f.fileId)}>
+                    <input
+                      type="checkbox"
+                      checked={removeIds.includes(String(f.fileId))}
+                      onChange={e =>
+                        setRemoveIds(old =>
+                          e.target.checked ? [...old, String(f.fileId)] : old.filter(x => x !== String(f.fileId))
+                        )
+                      }
+                    />
+                    {f.kind === 'pdf' ? 'PDF' : 'Image'} · {f.filename}{' '}
+                    <a href={f.url} target="_blank" rel="noreferrer">
+                      View
+                    </a>
+                  </label>
+                ))}
+              </div>
+            )}
+            <label className="file-drop">
+              <span>＋</span>
+              <b>Add photographs or PDF documents</b>
+              <small>JPG, PNG, WEBP or PDF · max 5 MB each · up to 3 files (Google Drive storage)</small>
+              <input
+                ref={fileRef}
+                type="file"
+                name="files"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                multiple
+              />
+            </label>
+          </>
         )}
-        <label className="file-drop">
-          <span>＋</span>
-          <b>Add photographs or PDF documents</b>
-          <small>JPG, PNG, WEBP or PDF · max 5 MB each · up to 3 files (Google Drive storage)</small>
-          <input
-            ref={fileRef}
-            type="file"
-            name="files"
-            accept="image/jpeg,image/png,image/webp,application/pdf"
-            multiple
-          />
-        </label>
+
         <div className="composer-actions">
           <span>Posting time is recorded automatically.</span>
           <button className="primary-btn" disabled={busy}>
