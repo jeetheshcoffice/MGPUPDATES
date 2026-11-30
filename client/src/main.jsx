@@ -446,7 +446,7 @@ function PostCard({ post, admin, onWhatsApp, onFacebook, onJpg, onEdit, onDelete
       </div>
       {images.length > 0 && (
         <div className={`image-layout ${images.length === 1 ? 'one' : images.length === 2 ? 'two' : 'many'}`}>
-          {images.slice(0, 4).map((img, i) => (
+          {images.map((img, i) => (
             <a
               href={`https://drive.google.com/file/d/${img.fileId}/view`}
               target="_blank"
@@ -459,6 +459,7 @@ function PostCard({ post, admin, onWhatsApp, onFacebook, onJpg, onEdit, onDelete
                 alt={`Announcement ${i + 1}`}
                 loading="lazy"
                 referrerPolicy="no-referrer"
+                decoding="async"
               />
             </a>
           ))}
@@ -568,7 +569,19 @@ function Composer({ post, mode, onClose, onSave }) {
   const [removeIds, setRemoveIds] = useState([]);
   const [htmlCode, setHtmlCode] = useState(post && isHtml ? getRawHtml(post.body) : '');
   const [showPreview, setShowPreview] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [previewUrls, setPreviewUrls] = useState([]);
   const fileRef = useRef();
+
+  useEffect(() => {
+    const urls = selectedFiles.filter(file => file.type.startsWith('image/')).map(file => ({
+      name: file.name,
+      url: URL.createObjectURL(file),
+      size: (file.size / 1024 / 1024).toFixed(2)
+    }));
+    setPreviewUrls(urls);
+    return () => urls.forEach(item => URL.revokeObjectURL(item.url));
+  }, [selectedFiles]);
 
   async function submit(e) {
     e.preventDefault();
@@ -763,8 +776,22 @@ function Composer({ post, mode, onClose, onSave }) {
                 name="files"
                 accept="image/jpeg,image/png,image/webp,application/pdf"
                 multiple
+                onChange={e => setSelectedFiles(Array.from(e.target.files || []).slice(0, 3))}
               />
             </label>
+            {previewUrls.length > 0 && (
+              <div className="upload-preview" aria-live="polite">
+                <div className="upload-preview-heading"><b>Image preview</b><span>{previewUrls.length} selected photo{previewUrls.length === 1 ? '' : 's'}</span></div>
+                <div className="upload-preview-grid">
+                  {previewUrls.map((item, index) => (
+                    <div className="upload-preview-item" key={`${item.name}-${index}`}>
+                      <img src={item.url} alt={`Selected upload ${index + 1}: ${item.name}`} />
+                      <div><b>{item.name}</b><small>{item.size} MB</small></div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
 

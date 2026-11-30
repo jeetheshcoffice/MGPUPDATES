@@ -19,3 +19,11 @@ This update refreshes the existing React frontend while retaining its current an
 5. Deploy the newly generated `dist` folder (or redeploy the project through your existing hosting provider's build workflow).
 
 The API endpoint and server implementation were not intentionally changed. This is a frontend design refresh.
+
+
+## Image preview and visual effects update (30 Nov 2026)
+- Uploaded image attachments now render in flexible, responsive image frames that preserve portrait, landscape and square image proportions without cropping the source image.
+- All attached photos on a post are displayed, rather than hiding images after the first few.
+- The staff composer displays local previews of selected photos before publishing.
+- Added subtle animated ambient gradients behind the feed and within announcement cards, with hover lift/glow effects.
+- Existing reduced-motion accessibility rules remain in place.
