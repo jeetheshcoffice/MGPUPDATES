@@ -79,6 +79,12 @@ function App() {
   const [editing, setEditing] = useState(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [liveTime, setLiveTime] = useState(new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setLiveTime(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const admin = Boolean(auth);
 
@@ -210,6 +216,12 @@ function App() {
 
   return (
     <>
+      <div className="utility-bar">
+        <div className="utility-inner">
+          <span className="utility-welcome"><i className="live-pulse" /> Official public information portal</span>
+          <span className="utility-time">{liveTime.toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })} <b>·</b> {liveTime.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+        </div>
+      </div>
       <header className="topbar">
         <a className="brand" href="/">
           <span className="seal">MG</span>
@@ -218,6 +230,10 @@ function App() {
             <small>OFFICIAL ANNOUNCEMENTS & PUBLIC UPDATES</small>
           </span>
         </a>
+        <nav className="main-nav" aria-label="Main navigation">
+          <a href="#feed">Announcements</a>
+          <a href="#about">About portal</a>
+        </nav>
         <div className="top-actions">
           {admin ? (
             <>
@@ -254,33 +270,42 @@ function App() {
       </header>
 
       <section className="hero">
+        <div className="hero-grid" aria-hidden="true" />
         <div className="hero-inner">
-          <div className="eyebrow">PUBLIC INFORMATION PORTAL</div>
-          <h1>
-            Connected to our community.
-            <br />
-            <em>Informed at every step.</em>
-          </h1>
-          <p>
-            Official announcements, event programmes, public notices and important updates from Manjeshwar Grama
-            Panchayath.
-          </p>
-          <a href="#feed" className="hero-link">
-            Explore announcements <span>↓</span>
-          </a>
+          <div className="hero-copy">
+            <div className="eyebrow"><span className="eyebrow-line" /> PUBLIC INFORMATION PORTAL</div>
+            <h1>One community.<br /><em>One informed future.</em></h1>
+            <p>Discover official announcements, public notices, community programmes and important updates from Manjeshwar Grama Panchayath — all in one trusted place.</p>
+            <div className="hero-actions">
+              <a href="#feed" className="hero-link">Explore announcements <span>↘</span></a>
+              <span className="hero-trust"><span className="trust-check">✓</span> Official Panchayath updates</span>
+            </div>
+          </div>
+          <div className="hero-art" aria-hidden="true">
+            <div className="orbit orbit-one" /><div className="orbit orbit-two" />
+            <div className="hero-glass-card">
+              <div className="glass-card-top"><span className="mini-seal">MG</span><span className="glass-live"><i /> LIVE PORTAL</span></div>
+              <div className="hero-emblem">✦</div>
+              <strong>Manjeshwar</strong><span className="glass-caption">Grama Panchayath</span>
+              <div className="glass-rule" />
+              <div className="glass-bottom"><span>PUBLIC SERVICE</span><b>● CONNECTED</b></div>
+            </div>
+            <span className="float-chip chip-one">✧ Community first</span>
+            <span className="float-chip chip-two">⌁ Updates in one place</span>
+          </div>
         </div>
-        <div className="hero-glow" />
+        <div className="hero-bottom"><div><b>TRUSTED INFORMATION</b><span>Clear · Accessible · Connected</span></div><div className="hero-bottom-mark">MANJESHWAR <span>✳</span> KASARAGOD</div></div>
       </section>
-
       <main className="main" id="feed">
         <div className="feed-head">
           <div>
-            <div className="eyebrow dark">FROM YOUR PANCHAYATH</div>
-            <h2>Announcements & updates</h2>
-            <p>Stay connected with the latest public information.</p>
+            <div className="eyebrow dark"><span className="eyebrow-line" /> FROM YOUR PANCHAYATH</div>
+            <h2>Latest <span>announcements.</span></h2>
+            <p>Important information and community updates, published for everyone.</p>
           </div>
           <div className="feed-total">
-            <strong>{total}</strong>
+            <div className="feed-total-icon">↗</div>
+            <strong>{String(total).padStart(2, '0')}</strong>
             <span>published updates</span>
           </div>
         </div>
@@ -351,12 +376,9 @@ function App() {
         )}
       </main>
 
-      <footer>
-        <div>
-          <b>MANJESHWAR GRAMA PANCHAYATH</b>
-          <span>Official public information and announcements</span>
-        </div>
-        <small>Serving our community with information.</small>
+      <footer id="about">
+        <div className="footer-brand"><span className="footer-seal">MG</span><div><b>MANJESHWAR GRAMA PANCHAYATH</b><span>Official public information and announcements</span></div></div>
+        <div className="footer-note"><span>Serving our community with information.</span><small>© {new Date().getFullYear()} Manjeshwar Grama Panchayath</small></div>
       </footer>
 
       {showLogin && (
